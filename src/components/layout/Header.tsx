@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Activity, Users, Newspaper, Menu, X, Home } from "lucide-react";
+import { Activity, Menu, X, Home } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -10,8 +10,6 @@ import { formatNumber } from "@/lib/utils";
 
 const navLinks = [
   { href: "/", label: "Home", icon: Home, mobileOnly: false },
-  { href: "/komunitas", label: "Komunitas", icon: Users, mobileOnly: true },
-  { href: "/daily", label: "Daily", icon: Newspaper, mobileOnly: true },
   { href: "/history", label: "Riwayat", icon: Activity, mobileOnly: false },
 ];
 
