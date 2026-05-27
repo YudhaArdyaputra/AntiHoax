@@ -232,21 +232,21 @@ export default function InputTabs({
 
               {videoMode === "url" && (
                 <div className="space-y-2">
-                  <div className="flex gap-2">
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="url"
                       value={videoUrl}
                       onChange={(e) => { setVideoUrl(e.target.value); setVideoUrlError(""); if (videoData?.type === "url") onVideoChange(null); }}
                       onKeyDown={(e) => { if (e.key === "Enter") handleVideoUrlSubmit(); }}
                       placeholder="https://youtube.com/watch?v=... atau https://tiktok.com/..."
-                      className="flex-1 px-4 py-3 rounded-xl bg-surface/80 border border-border-subtle
+                      className="flex-1 min-w-0 px-4 py-3 rounded-xl bg-surface/80 border border-border-subtle
                                  text-text-primary text-base sm:text-lg placeholder:text-text-muted/50
                                  focus:outline-none focus:ring-2 focus:ring-accent/40 focus:border-accent/30
                                  transition-all"
                     />
                     <button
                       onClick={handleVideoUrlSubmit}
-                      className="px-4 py-3 rounded-xl bg-accent/10 border border-accent/20 text-accent text-sm font-semibold hover:bg-accent/20 transition-all whitespace-nowrap"
+                      className="w-full sm:w-auto px-4 py-3 rounded-xl bg-accent/10 border border-accent/20 text-accent text-sm font-semibold hover:bg-accent/20 transition-all whitespace-nowrap"
                     >
                       Gunakan
                     </button>
