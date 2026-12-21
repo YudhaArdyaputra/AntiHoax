@@ -1,5 +1,5 @@
 export type VerdictType = "HOAKS" | "FAKTA" | "KONTEKS_HILANG" | "TIDAK_DAPAT_DIVERIFIKASI";
-export type InputType = "text" | "image" | "video" | "audio";
+export type InputType = "text";
 
 export interface Source {
   title: string;

@@ -28,59 +28,30 @@ export async function POST(request: NextRequest) {
 
     // 2. Request Validation
     const body = await request.json();
-    const { inputType, content, imageBase64, imageMimeType, videoUrl, videoBase64, videoMimeType } = body;
+    const { inputType, content } = body;
 
-    if (!inputType || !["text", "image", "video"].includes(inputType)) {
+    if (inputType !== "text") {
       return Response.json(
-        { error: "Tipe input harus 'text', 'image', atau 'video'." },
+        { error: "Tipe input harus 'text'." },
         { status: 400 }
       );
     }
 
-    if (inputType === "text") {
-      if (!content || typeof content !== "string" || content.trim().length === 0) {
-        return Response.json(
-          { error: "Teks tidak boleh kosong." },
-          { status: 400 }
-        );
-      }
-      if (content.length > 3000) {
-        return Response.json(
-          { error: "Teks terlalu panjang. Maksimal 3000 karakter." },
-          { status: 400 }
-        );
-      }
+    if (!content || typeof content !== "string" || content.trim().length === 0) {
+      return Response.json(
+        { error: "Teks tidak boleh kosong." },
+        { status: 400 }
+      );
     }
-
-    if (inputType === "image") {
-      if (!imageBase64 || !imageMimeType) {
-        return Response.json(
-          { error: "Data gambar dan tipe MIME wajib disertakan." },
-          { status: 400 }
-        );
-      }
-    }
-
-    if (inputType === "video") {
-      if (!videoUrl && !videoBase64) {
-        return Response.json(
-          { error: "Sertakan URL video atau upload file video." },
-          { status: 400 }
-        );
-      }
-      if (videoUrl) {
-        try { new URL(videoUrl); } catch {
-          return Response.json({ error: "URL video tidak valid." }, { status: 400 });
-        }
-      }
+    if (content.length > 3000) {
+      return Response.json(
+        { error: "Teks terlalu panjang. Maksimal 3000 karakter." },
+        { status: 400 }
+      );
     }
 
     // 3. Caching Logic
-    const rawContent =
-      inputType === "text" ? content
-      : inputType === "image" ? imageBase64
-      : videoUrl ?? videoBase64 ?? "video-unknown";
-    const contentKey = hashContent(rawContent);
+    const contentKey = hashContent(content);
 
     const cached = await getCached<FactCheckResult>(contentKey);
     if (cached) {
@@ -90,28 +61,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 4. Gemini API Call with 60-second timeout (video needs more time)
+    // 4. Gemini API Call with 30-second timeout
     const controller = new AbortController();
-    const timeoutMs = inputType === "video" ? 60_000 : 30_000;
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    const timeoutId = setTimeout(() => controller.abort(), 30_000);
 
     let result: FactCheckResult;
     try {
-      if (inputType === "text") {
-        result = await analyzeContent("text", content, controller.signal);
-      } else if (inputType === "image") {
-        result = await analyzeContent(
-          "image",
-          { base64: imageBase64, mimeType: imageMimeType },
-          controller.signal
-        );
-      } else {
-        // video
-        const videoContent = videoUrl
-          ? { url: videoUrl }
-          : { base64: videoBase64!, mimeType: videoMimeType || "video/mp4" };
-        result = await analyzeContent("video", videoContent, controller.signal);
-      }
+      result = await analyzeContent(content, controller.signal);
     } catch (aiError: any) {
       if (aiError instanceof Error && aiError.name === "AbortError") {
         return Response.json(
@@ -139,8 +95,8 @@ export async function POST(request: NextRequest) {
       const { data } = await supabaseAdmin
         .from("fact_checks")
         .insert({
-          input_type: inputType,
-          input_content: inputType === "text" ? content : null,
+          input_type: "text",
+          input_content: content,
           content_hash: contentKey,
           verdict: result.verdict,
           confidence_score: result.confidence_score,

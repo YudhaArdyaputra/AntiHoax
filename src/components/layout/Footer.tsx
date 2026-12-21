@@ -25,7 +25,7 @@ export default function Footer() {
         {/* Tech Stack */}
         <div className="flex flex-wrap justify-center gap-3 mb-10">
           {[
-            "Gemini 2.0 Flash",
+            "Gemini 3.8 Flash",
             "Next.js 14",
             "Tailwind CSS",
             "Supabase",
@@ -47,9 +47,6 @@ export default function Footer() {
           </p>
           <p className="text-sm font-medium text-text-muted/80">
             © {new Date().getFullYear()} AntiHoax. All rights reserved.
-          </p>
-          <p className="text-xs font-medium text-text-muted/60 mt-[-8px]">
-            Dibuat oleh <span className="text-accent/80 font-semibold">Gede Yudha Ardyaputra</span>
           </p>
         </div>
       </div>

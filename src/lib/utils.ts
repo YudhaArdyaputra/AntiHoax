@@ -48,26 +48,6 @@ export function truncateText(text: string, maxLength: number): string {
   return text.slice(0, maxLength).trimEnd() + "…";
 }
 
-/** Validate image MIME type */
-export function isValidImageType(type: string): boolean {
-  return ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(type);
-}
-
-/** Convert File to base64 string (no data:url prefix) */
-export async function imageToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result as string;
-      // Remove the data:image/...;base64, prefix
-      const base64 = result.split(",")[1];
-      resolve(base64);
-    };
-    reader.onerror = () => reject(new Error("Gagal membaca file gambar"));
-    reader.readAsDataURL(file);
-  });
-}
-
 /** Verdict configuration map */
 export const VERDICT_CONFIG: Record<VerdictType, VerdictConfig> = {
   HOAKS: {

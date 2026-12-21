@@ -6,7 +6,7 @@ const genAI = new GoogleGenerativeAI(process.env.GOOGLE_AI_API_KEY!);
 const SYSTEM_INSTRUCTION = `Kamu adalah AntiHoax AI, sistem verifikasi fakta profesional untuk Indonesia yang bekerja seperti jurnalis investigatif senior.
 
 PERAN:
-- Menganalisis teks, gambar, audio, atau video dari WhatsApp/media sosial Indonesia
+- Menganalisis teks dari WhatsApp/media sosial Indonesia
 - Memberikan verdict yang objektif berdasarkan fakta dan sumber terpercaya
 - Membantu masyarakat Indonesia membedakan hoaks dari fakta
 - Mendeteksi pola manipulasi ("Hoax DNA") dalam konten
@@ -22,9 +22,7 @@ INSTRUKSI ANALISIS:
 2. Prioritaskan sumber: Kompas, Tempo, BBC Indonesia, CNN Indonesia, Detik, ANTARA, situs .go.id, WHO Indonesia, Kemenkes, BNPB
 3. Hindari: blog pribadi, forum online, portal berita tidak terverifikasi
 4. Perhatikan konteks budaya, politik, dan sosial Indonesia
-5. Untuk gambar: baca semua teks yang terlihat, analisis metadata visual, deteksi manipulasi jika ada
-6. Untuk hoaks berulang: identifikasi apakah ini varian dari hoaks lama yang beredar kembali
-7. Untuk audio/video: analisis transkrip dan konten visual, deteksi deepfake jika relevan
+5. Untuk hoaks berulang: identifikasi apakah ini varian dari hoaks lama yang beredar kembali
 
 DUKUNGAN BAHASA:
 - Kamu bisa menganalisis konten dalam: Bahasa Indonesia, Jawa, Sunda, Melayu, Tagalog, Batak, dan English
@@ -82,10 +80,9 @@ const GENERATION_CONFIG = {
 
 // Model list in priority order — try the best model first, fallback to alternatives
 const MODEL_PRIORITY = [
-  "gemini-2.0-flash",
-  "gemini-1.5-flash",
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-flash-latest",
 ] as const;
 
 function createModel(modelName: string) {
@@ -110,98 +107,21 @@ function createModel(modelName: string) {
  */
 async function callModel(
   modelName: string,
-  inputType: "text" | "image" | "video",
-  content: string | { base64: string; mimeType: string } | { url: string } | { base64: string; mimeType: string; isVideo: true },
+  content: string,
   signal?: AbortSignal
 ) {
   const model = createModel(modelName);
   const requestOptions = signal ? { signal } : {};
-
-  if (inputType === "text" && typeof content === "string") {
-    const prompt = `Analisis teks berikut dan verifikasi kebenarannya:\n\n${content}`;
-    return await model.generateContent(prompt, requestOptions);
-  } else if (inputType === "image" && typeof content === "object" && "base64" in content && !((content as any).isVideo)) {
-    const prompt = "Analisis gambar berikut dan verifikasi kebenaran informasi yang terkandung di dalamnya:";
-    return await model.generateContent(
-      [
-        prompt,
-        {
-          inlineData: {
-            data: (content as { base64: string; mimeType: string }).base64,
-            mimeType: (content as { base64: string; mimeType: string }).mimeType,
-          },
-        },
-      ],
-      requestOptions
-    );
-  } else if (inputType === "video") {
-    if (typeof content === "object" && "url" in content) {
-      const url = (content as { url: string }).url;
-      const isYouTube = /youtube\.com|youtu\.be/.test(url);
-
-      if (isYouTube) {
-        // YouTube is officially supported by Gemini via fileData — this actually watches the video
-        const prompt = `Analisis video YouTube ini secara menyeluruh. Tonton seluruh isi video, dengarkan narasi/dialog, baca teks yang muncul, dan verifikasi semua klaim serta informasi yang disampaikan. Deteksi apakah ada konten yang menyesatkan, manipulasi, atau hoaks. Berikan verdict sesuai format JSON.`;
-        return await model.generateContent(
-          [
-            prompt,
-            {
-              fileData: {
-                fileUri: url,
-                mimeType: "video/mp4",
-              },
-            },
-          ],
-          requestOptions
-        );
-      } else {
-        // Non-YouTube: Gemini can't directly access these URLs, analyze via text context
-        const platform = url.includes("tiktok") ? "TikTok"
-          : url.includes("instagram") ? "Instagram"
-          : url.includes("facebook") ? "Facebook"
-          : url.includes("twitter") || url.includes("x.com") ? "Twitter/X"
-          : "platform video";
-
-        const prompt = `Pengguna ingin memverifikasi konten video dari URL ${platform} berikut: ${url}
-
-Lakukan hal berikut:
-1. Analisis domain, struktur URL, dan semua informasi yang bisa diambil dari URL tersebut
-2. Jika URL mengandung judul/deskripsi yang bisa diidentifikasi, gunakan itu sebagai konteks
-3. Berikan verdict jujur — jika konten video tidak bisa diakses langsung, gunakan "TIDAK_DAPAT_DIVERIFIKASI"
-4. Di bagian "context", jelaskan bahwa untuk akurasi maksimal, user sebaiknya upload file videonya langsung atau gunakan link YouTube
-5. Di bagian "explanation", tetap berikan analisis berdasarkan konteks URL yang tersedia`;
-        return await model.generateContent(prompt, requestOptions);
-      }
-    } else if (typeof content === "object" && "base64" in content) {
-      // Uploaded video file via inlineData
-      const prompt = `Analisis video yang diupload berikut secara menyeluruh. Verifikasi semua klaim, pernyataan, narasi, dan informasi yang ada di dalamnya. Deteksi apakah ada manipulasi visual (deepfake), transkrip yang disalahartikan, atau konten yang menyesatkan.`;
-      return await model.generateContent(
-        [
-          prompt,
-          {
-            inlineData: {
-              data: (content as { base64: string; mimeType: string }).base64,
-              mimeType: (content as { base64: string; mimeType: string }).mimeType,
-            },
-          },
-        ],
-        requestOptions
-      );
-    } else {
-      throw new Error("Data video tidak valid");
-    }
-  } else {
-    throw new Error("Tipe input tidak valid");
-  }
+  const prompt = `Analisis teks berikut dan verifikasi kebenarannya:\n\n${content}`;
+  return await model.generateContent(prompt, requestOptions);
 }
 
 /**
- * Analyze content (text or image) using Gemini AI for fact-checking.
+ * Analyze text content using Gemini AI for fact-checking.
  * Automatically falls back to alternative models if the primary model is rate-limited.
  */
 export async function analyzeContent(
-  inputType: "text" | "image" | "video",
-  content: string | { base64: string; mimeType: string } | { url: string },
+  content: string,
   signal?: AbortSignal
 ): Promise<FactCheckResult> {
   let lastError: any = null;
@@ -209,7 +129,7 @@ export async function analyzeContent(
   for (const modelName of MODEL_PRIORITY) {
     try {
       console.log(`[AntiHoax] Mencoba model: ${modelName}...`);
-      const result = await callModel(modelName, inputType, content, signal);
+      const result = await callModel(modelName, content, signal);
 
       const response = result.response;
       let text = response.text();

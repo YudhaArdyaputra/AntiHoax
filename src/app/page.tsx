@@ -2,7 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect } from "react";
 import { motion } from "framer-motion";
-import { Search, ImageIcon, Newspaper, AlertCircle, RotateCcw } from "lucide-react";
+import { AlertCircle, RotateCcw, Zap } from "lucide-react";
 import toast from "react-hot-toast";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
@@ -13,26 +13,10 @@ import VerdictCard from "@/components/ui/VerdictCard";
 import VerdictReveal from "@/components/ui/VerdictReveal";
 import BadgeNotification from "@/components/ui/BadgeNotification";
 import { recordCheck, getUserProfile, type Badge } from "@/lib/gamification";
-import { Map, Trophy, MessageCircle, ChevronRight, Zap, Users, BarChart2, Network, Brain, Dna, Chrome, Globe, Newspaper as NewspaperIcon } from "lucide-react";
-import Link from "next/link";
 import type { FactCheckResult } from "@/types";
 
 export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<"text" | "image" | "video">("text");
   const [inputText, setInputText] = useState("");
-  const [uploadedImage, setUploadedImage] = useState<{
-    file: File;
-    base64: string;
-    preview: string;
-  } | null>(null);
-  const [videoData, setVideoData] = useState<{
-    type: "url" | "file";
-    url?: string;
-    file?: File;
-    base64?: string;
-    mimeType?: string;
-    preview?: string;
-  } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState<FactCheckResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +56,6 @@ export default function HomePage() {
     }
   }, []);
   const handleExampleSelect = (text: string) => {
-    setActiveTab("text");
     setInputText(text);
     setResult(null);
     setError(null);
@@ -80,16 +63,8 @@ export default function HomePage() {
 
   const handleSubmit = async () => {
     // Validate
-    if (activeTab === "text" && inputText.trim().length === 0) {
+    if (inputText.trim().length === 0) {
       toast.error("Masukkan teks untuk diverifikasi");
-      return;
-    }
-    if (activeTab === "image" && !uploadedImage) {
-      toast.error("Upload gambar untuk diverifikasi");
-      return;
-    }
-    if (activeTab === "video" && !videoData) {
-      toast.error("Masukkan link atau upload video untuk diverifikasi");
       return;
     }
 
@@ -98,22 +73,7 @@ export default function HomePage() {
     setError(null);
 
     try {
-      const body =
-        activeTab === "text"
-          ? { inputType: "text", content: inputText.trim() }
-          : activeTab === "image"
-          ? {
-              inputType: "image",
-              imageBase64: uploadedImage!.base64,
-              imageMimeType: uploadedImage!.file.type,
-            }
-          : videoData?.type === "url"
-          ? { inputType: "video", videoUrl: videoData.url }
-          : {
-              inputType: "video",
-              videoBase64: videoData!.base64,
-              videoMimeType: videoData!.mimeType,
-            };
+      const body = { inputType: "text", content: inputText.trim() };
 
       const response = await fetch("/api/check", {
         method: "POST",
@@ -159,8 +119,6 @@ export default function HomePage() {
     setResult(null);
     setError(null);
     setInputText("");
-    setUploadedImage(null);
-    setVideoData(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -199,7 +157,7 @@ export default function HomePage() {
                                bg-black/40 backdrop-blur-md border border-white/10 shadow-2xl">
                   <span className="text-sm">🤖</span>
                   <span className="text-xs font-semibold text-white/90 tracking-wide">
-                    Powered by <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-400">Gemini 2.0 Flash</span>
+                    Powered by <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-400">Gemini 3.8 Flash</span>
                   </span>
                   <span className="hidden sm:inline-flex items-center gap-1 text-xs font-bold text-accent border-l border-white/20 pl-2 ml-1">
                     <Zap className="w-3 h-3" /> Ultra-Fast
@@ -232,7 +190,7 @@ export default function HomePage() {
               transition={{ delay: 0.2, duration: 0.6, ease: "easeOut" }}
               className="text-center text-base sm:text-xl text-text-muted leading-relaxed max-w-2xl mx-auto mb-10 px-2"
             >
-              Unggah teks atau gambar dari WhatsApp, lalu biarkan AI menganalisis dan memeriksa kebenarannya secara real-time.
+              Tempel teks dari WhatsApp, lalu biarkan AI menganalisis dan memeriksa kebenarannya secara real-time.
               <span className="block mt-2 text-white/80 font-medium">Instan • Akurat • Gratis</span>
             </motion.p>
 
@@ -256,17 +214,8 @@ export default function HomePage() {
               <div className="absolute -inset-0.5 bg-gradient-to-b from-white/15 to-white/5 rounded-[2rem] blur-sm opacity-50 group-hover:opacity-100 transition duration-500"></div>
               <div className="relative bg-background/60 backdrop-blur-2xl rounded-[2rem] p-6 sm:p-8 border border-white/[0.08] shadow-[0_0_40px_rgba(0,0,0,0.5)] space-y-6">
                 <InputTabs
-                  activeTab={activeTab}
-                  onTabChange={(tab) => {
-                    setActiveTab(tab);
-                    setError(null);
-                  }}
                   inputText={inputText}
                   onTextChange={setInputText}
-                  uploadedImage={uploadedImage}
-                  onImageChange={setUploadedImage}
-                  videoData={videoData}
-                  onVideoChange={setVideoData}
                   isLoading={isLoading}
                   onSubmit={handleSubmit}
                 />
