@@ -32,7 +32,7 @@ const SinglePassSchema = z.object({
       })
     )
     .default([]),
-  media_manipulation: AuthenticitySchema.optional(),
+  media_manipulation: AuthenticitySchema.nullish(),
 });
 
 const SINGLE_PASS_SYSTEM = `Kamu adalah AntiHoax AI — sistem verifikasi fakta senior untuk Indonesia.
@@ -209,7 +209,7 @@ Analisis konten berikut dan kembalikan hasil verifikasi dalam JSON valid.`;
     pipeline_version: `${pipelineVersion}-sp`,
     media_manipulation:
       inputType === "image" || inputType === "video"
-        ? parsed.media_manipulation
+        ? parsed.media_manipulation ?? undefined
         : undefined,
     claim_results: parsed.claim_results,
     evidence_strength: evidenceStrength,

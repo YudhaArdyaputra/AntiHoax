@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { ZodError } from "zod";
 import { runFactCheckPipeline, type PipelineInput } from "@/lib/pipeline";
 import { GeminiServiceError, withInFlightDedup } from "@/lib/pipeline/client";
 import { deleteGeminiFile } from "@/lib/pipeline/files";
@@ -251,14 +252,22 @@ export async function POST(request: NextRequest) {
           { status: aiError.status, headers }
         );
       }
+      if (aiError instanceof ZodError || aiError instanceof SyntaxError) {
+        return Response.json(
+          {
+            error: "Format respons model AI tidak sesuai. Silakan coba lagi.",
+          },
+          { status: 502 }
+        );
+      }
       const errObj = aiError as { status?: number; message?: string };
       const errorMessage =
         errObj instanceof Error
           ? errObj.message
-          : "Layanan Gemini sedang sibuk. Coba lagi dalam beberapa detik.";
+          : "Terjadi kesalahan saat memproses permintaan. Coba lagi dalam beberapa detik.";
       return Response.json(
         { error: errorMessage },
-        { status: errObj.status || 503 }
+        { status: errObj.status || 500 }
       );
     } finally {
       clearTimeout(timeoutId);
