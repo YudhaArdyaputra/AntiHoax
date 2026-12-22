@@ -2,7 +2,9 @@
 
 import { useState, useRef, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { MessageCircle, Send, X, Sparkles, ChevronDown, Loader2, Bot, User } from "lucide-react";
+import { Send, X, Sparkles, ChevronDown, Loader2, Bot, User } from "lucide-react";
+import toast from "react-hot-toast";
+import AiErrorAlert from "@/components/ui/AiErrorAlert";
 import type { FactCheckResult, VerdictType } from "@/types";
 
 interface Message {
@@ -74,11 +76,20 @@ interface ChatModeProps {
   result: FactCheckResult;
 }
 
+interface ChatErrorState {
+  title: string;
+  message: string;
+  status?: number;
+  retryAfter?: number;
+  lastPrompt: string;
+}
+
 export default function ChatMode({ result }: ChatModeProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputValue, setInputValue] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
+  const [chatError, setChatError] = useState<ChatErrorState | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -109,10 +120,12 @@ export default function ChatMode({ result }: ChatModeProps) {
   }, [isOpen]);
 
   const sendMessage = useCallback(async (text: string) => {
-    if (!text.trim() || isStreaming) return;
-    const userMsg: Message = { id: Date.now().toString(), role: "user", content: text.trim() };
+    const trimmed = text.trim();
+    if (!trimmed || isStreaming) return;
+    const userMsg: Message = { id: Date.now().toString(), role: "user", content: trimmed };
     const aiMsgId = (Date.now() + 1).toString();
 
+    setChatError(null);
     setMessages(prev => [...prev, userMsg, { id: aiMsgId, role: "model", content: "", streaming: true }]);
     setInputValue("");
     setIsStreaming(true);
@@ -132,10 +145,44 @@ export default function ChatMode({ result }: ChatModeProps) {
       });
 
       if (!res.ok) {
-        throw new Error("Gagal menghubungi AI");
+        let errorMessage = "Gagal menghubungi model AI. Silakan coba lagi.";
+        let retryAfter = Number(res.headers.get("Retry-After")) || undefined;
+        try {
+          const data = (await res.json()) as { error?: string; retry_after?: number };
+          if (typeof data.error === "string" && data.error.trim()) {
+            errorMessage = data.error;
+          }
+          if (typeof data.retry_after === "number") {
+            retryAfter = data.retry_after;
+          }
+        } catch {
+          // Non-JSON error response
+        }
+
+        const title =
+          res.status === 429
+            ? "Batas Kuota Model AI Tercapai"
+            : res.status === 503
+            ? "Server Model AI Sedang Sibuk"
+            : "Gagal Menjalankan Model AI";
+
+        setMessages(prev => prev.filter(m => m.id !== aiMsgId));
+        setChatError({
+          title,
+          message: errorMessage,
+          status: res.status,
+          retryAfter,
+          lastPrompt: trimmed,
+        });
+        toast.error(`${title}: ${errorMessage}`, { duration: 6000 });
+        return;
       }
 
-      const reader = res.body!.getReader();
+      if (!res.body) {
+        throw new Error("Respons stream dari model AI kosong.");
+      }
+
+      const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let full = "";
 
@@ -145,10 +192,26 @@ export default function ChatMode({ result }: ChatModeProps) {
         full += decoder.decode(value, { stream: true });
         setMessages(prev => prev.map(m => m.id === aiMsgId ? { ...m, content: full } : m));
       }
+
+      if (!full.trim()) {
+        throw new Error("Model AI tidak menghasilkan jawaban.");
+      }
+
       setMessages(prev => prev.map(m => m.id === aiMsgId ? { ...m, streaming: false } : m));
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") return;
-      setMessages(prev => prev.map(m => m.id === aiMsgId ? { ...m, content: "Maaf, terjadi kesalahan. Coba lagi ya!", streaming: false } : m));
+      const errorMessage =
+        err instanceof Error && err.message
+          ? err.message
+          : "Terjadi kesalahan saat menjalankan model AI. Silakan coba lagi.";
+
+      setMessages(prev => prev.filter(m => m.id !== aiMsgId));
+      setChatError({
+        title: "Gagal Menjalankan Model AI",
+        message: errorMessage,
+        lastPrompt: trimmed,
+      });
+      toast.error(`Gagal Menjalankan Model AI: ${errorMessage}`, { duration: 6000 });
     } finally {
       setIsStreaming(false);
     }
@@ -266,6 +329,23 @@ export default function ChatMode({ result }: ChatModeProps) {
                 ))}
                 <div ref={bottomRef} />
               </div>
+
+              {/* Error alert */}
+              <AnimatePresence>
+                {chatError && !isStreaming && (
+                  <div className="px-4 pb-2">
+                    <AiErrorAlert
+                      compact
+                      title={chatError.title}
+                      message={chatError.message}
+                      status={chatError.status}
+                      retryAfter={chatError.retryAfter}
+                      onRetry={() => sendMessage(chatError.lastPrompt)}
+                      onDismiss={() => setChatError(null)}
+                    />
+                  </div>
+                )}
+              </AnimatePresence>
 
               {/* Suggested questions */}
               {messages.length <= 1 && !isStreaming && (

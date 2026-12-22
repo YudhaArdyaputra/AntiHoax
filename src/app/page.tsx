@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { motion } from "framer-motion";
-import { AlertCircle, RotateCcw, Zap } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import { RotateCcw, Zap } from "lucide-react";
 import toast from "react-hot-toast";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import StatsBar from "@/components/ui/StatsBar";
 import InputTabs from "@/components/ui/InputTabs";
+import AiErrorAlert from "@/components/ui/AiErrorAlert";
 import type { SelectedImage } from "@/components/ui/UploadZone";
 import ExampleCases from "@/components/ui/ExampleCases";
 import VerdictCard from "@/components/ui/VerdictCard";
@@ -15,6 +16,47 @@ import VerdictReveal from "@/components/ui/VerdictReveal";
 import BadgeNotification from "@/components/ui/BadgeNotification";
 import { recordCheck, type Badge } from "@/lib/gamification";
 import type { FactCheckResult, InputType } from "@/types";
+
+interface AiErrorState {
+  title: string;
+  message: string;
+  status?: number;
+  retryAfter?: number;
+}
+
+class RequestError extends Error {
+  title: string;
+  status?: number;
+  retryAfter?: number;
+
+  constructor(title: string, message: string, status?: number, retryAfter?: number) {
+    super(message);
+    this.name = "RequestError";
+    this.title = title;
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+
+async function parseJsonSafe(response: Response): Promise<Record<string, unknown>> {
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    try {
+      return (await response.json()) as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+function getAiErrorTitle(status?: number): string {
+  if (status === 429) return "Batas Kuota Model AI Tercapai";
+  if (status === 504) return "Waktu Proses Model AI Habis";
+  if (status === 503) return "Server Model AI Sedang Sibuk";
+  if (status === 400) return "Input Tidak Dapat Diproses";
+  return "Gagal Cek & Menjalankan Model AI";
+}
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<InputType>("text");
@@ -26,10 +68,11 @@ export default function HomePage() {
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStage, setLoadingStage] = useState("");
   const [result, setResult] = useState<FactCheckResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<AiErrorState | null>(null);
   const [newBadge, setNewBadge] = useState<Badge | null>(null);
 
   const resultRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -95,9 +138,15 @@ export default function HomePage() {
           method: "POST",
           body: formData,
         });
-        const uploadData = await uploadRes.json();
+        const uploadData = await parseJsonSafe(uploadRes);
         if (!uploadRes.ok) {
-          throw new Error(uploadData.error || "Gagal mengunggah video.");
+          throw new RequestError(
+            "Gagal Mengunggah Video ke Model AI",
+            typeof uploadData.error === "string"
+              ? uploadData.error
+              : "Gagal mengunggah video ke server AI. Pastikan koneksi stabil dan ukuran file maks 50MB.",
+            uploadRes.status
+          );
         }
         setLoadingStage("Menganalisis visual, audio & klaim video");
         body = {
@@ -121,13 +170,36 @@ export default function HomePage() {
         body: JSON.stringify(body),
       });
 
-      const data = await response.json();
+      const data = await parseJsonSafe(response);
 
       if (!response.ok) {
-        throw new Error(data.error || "Terjadi kesalahan saat memverifikasi.");
+        const retryAfter =
+          typeof data.retry_after === "number"
+            ? data.retry_after
+            : Number(response.headers.get("Retry-After")) || undefined;
+        const message =
+          typeof data.error === "string"
+            ? data.error
+            : response.status === 504
+            ? "Proses verifikasi AI melebihi batas waktu. Coba lagi dengan konten yang lebih singkat."
+            : "Terjadi kesalahan saat menjalankan model AI. Silakan coba lagi.";
+        throw new RequestError(
+          getAiErrorTitle(response.status),
+          message,
+          response.status,
+          retryAfter
+        );
       }
 
-      setResult(data as FactCheckResult);
+      if (!data.verdict) {
+        throw new RequestError(
+          "Respons Model AI Tidak Valid",
+          "Model AI tidak mengembalikan hasil verifikasi yang lengkap. Silakan coba lagi.",
+          502
+        );
+      }
+
+      setResult(data as unknown as FactCheckResult);
 
       try {
         const { newBadges } = recordCheck();
@@ -142,10 +214,29 @@ export default function HomePage() {
         resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       }, 400);
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Terjadi kesalahan yang tidak terduga.";
-      setError(message);
-      toast.error(message);
+      const nextError: AiErrorState =
+        err instanceof RequestError
+          ? {
+              title: err.title,
+              message: err.message,
+              status: err.status,
+              retryAfter: err.retryAfter,
+            }
+          : {
+              title: "Gagal Cek & Menjalankan Model AI",
+              message:
+                err instanceof Error && err.message
+                  ? err.message
+                  : "Tidak dapat terhubung ke server AI. Periksa koneksi internet Anda lalu coba lagi.",
+            };
+
+      setError(nextError);
+      toast.error(`${nextError.title}: ${nextError.message}`, {
+        duration: 6000,
+      });
+      setTimeout(() => {
+        errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 150);
     } finally {
       setIsLoading(false);
       setLoadingStage("");
@@ -278,6 +369,21 @@ export default function HomePage() {
                   onSubmit={handleSubmit}
                 />
 
+                <div ref={errorRef}>
+                  <AnimatePresence>
+                    {error && !isLoading && (
+                      <AiErrorAlert
+                        title={error.title}
+                        message={error.message}
+                        status={error.status}
+                        retryAfter={error.retryAfter}
+                        onRetry={handleSubmit}
+                        onDismiss={() => setError(null)}
+                      />
+                    )}
+                  </AnimatePresence>
+                </div>
+
                 {activeTab === "text" && (
                   <div className="pt-2">
                     <ExampleCases onSelect={handleExampleSelect} />
@@ -317,28 +423,6 @@ export default function HomePage() {
             </div>
           </VerdictReveal>
         </div>
-
-        {error && !isLoading && (
-          <section className="max-w-2xl mx-auto px-4 pb-8">
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="rounded-2xl p-5 verdict-hoaks space-y-3"
-            >
-              <div className="flex items-center gap-3">
-                <AlertCircle className="w-5 h-5 text-hoaks" />
-                <p className="text-sm font-medium text-hoaks">Terjadi Kesalahan</p>
-              </div>
-              <p className="text-sm text-text-muted">{error}</p>
-              <button
-                onClick={handleSubmit}
-                className="text-sm text-accent hover:underline underline-offset-2"
-              >
-                Coba lagi →
-              </button>
-            </motion.div>
-          </section>
-        )}
       </main>
 
       <Footer />
