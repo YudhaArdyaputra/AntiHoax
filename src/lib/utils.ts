@@ -1,16 +1,54 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { createHash } from "crypto";
-import type { VerdictType, VerdictConfig } from "@/types";
+import type { VerdictType, VerdictConfig, VideoPlatform } from "@/types";
 
 /** Merge Tailwind classes safely */
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-/** SHA-256 hash of a string */
-export function hashContent(content: string): string {
+/** SHA-256 hash of a string or buffer */
+export function hashContent(content: string | Buffer): string {
   return createHash("sha256").update(content).digest("hex");
+}
+
+/** Check if MIME type is a supported image format */
+export function isValidImageType(mimeType: string): boolean {
+  return ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mimeType);
+}
+
+/** Check if MIME type is a supported video format */
+export function isValidVideoType(mimeType: string): boolean {
+  return [
+    "video/mp4",
+    "video/webm",
+    "video/quicktime",
+    "video/x-msvideo",
+    "video/mpeg",
+    "video/3gpp",
+  ].includes(mimeType);
+}
+
+/** Validate video URL */
+export function isValidVideoUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** Detect video platform from URL */
+export function detectVideoPlatform(url: string): VideoPlatform {
+  const lower = url.toLowerCase();
+  if (/youtube\.com|youtu\.be/.test(lower)) return "youtube";
+  if (/tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com/.test(lower)) return "tiktok";
+  if (/instagram\.com|instagr\.am/.test(lower)) return "instagram";
+  if (/facebook\.com|fb\.watch|fb\.com/.test(lower)) return "facebook";
+  if (/twitter\.com|x\.com|t\.co/.test(lower)) return "twitter";
+  return "other";
 }
 
 /** Format date to Indonesian relative time */

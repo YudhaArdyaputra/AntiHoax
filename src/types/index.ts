@@ -1,5 +1,5 @@
 export type VerdictType = "HOAKS" | "FAKTA" | "KONTEKS_HILANG" | "TIDAK_DAPAT_DIVERIFIKASI";
-export type InputType = "text";
+export type InputType = "text" | "image" | "video";
 
 export interface Source {
   title: string;
@@ -27,6 +27,59 @@ export interface HoaxDNAItem {
   description: string;
 }
 
+// ── v2 Granular Classification Types ────────────────────────────────────────
+export type MediaManipulationType =
+  | "NONE"
+  | "AI_GENERATED"
+  | "EDITED"
+  | "OUT_OF_CONTEXT"
+  | "OLD_RECYCLED"
+  | "UNCERTAIN";
+
+export interface MediaAuthenticity {
+  manipulation: MediaManipulationType;
+  confidence: number; // 0-100
+  indicators: string[];
+  summary: string;
+}
+
+export interface ClaimResult {
+  claim: string;
+  verdict: VerdictType;
+  confidence: number;
+  explanation: string;
+  sources_count: number;
+}
+
+export type EvidenceStrength = "kuat" | "sedang" | "lemah";
+
+export interface FactCheckMatch {
+  title: string;
+  publisher: string;
+  rating: string;
+  url: string;
+  claim_text?: string;
+}
+
+export interface MediaMetadata {
+  format?: string;
+  width?: number;
+  height?: number;
+  hasExif?: boolean;
+  exifSummary?: string;
+  platform?: VideoPlatform;
+  originalUrl?: string;
+  durationHint?: string;
+}
+
+export type VideoPlatform =
+  | "youtube"
+  | "tiktok"
+  | "instagram"
+  | "facebook"
+  | "twitter"
+  | "other";
+
 // ── Fact Check Result ───────────────────────────────────────────────────────
 export interface FactCheckResult {
   id?: string;
@@ -43,6 +96,16 @@ export interface FactCheckResult {
   detected_language?: string;
   is_cached?: boolean;
   created_at?: string;
+  // v2 fields (optional for backward compatibility)
+  input_type?: InputType;
+  pipeline_version?: string;
+  media_manipulation?: MediaAuthenticity;
+  claim_results?: ClaimResult[];
+  evidence_strength?: EvidenceStrength;
+  needs_human_review?: boolean;
+  fact_check_matches?: FactCheckMatch[];
+  media_metadata?: MediaMetadata;
+  extracted_text?: string;
 }
 
 export interface FactCheckRecord extends FactCheckResult {
@@ -104,9 +167,9 @@ export interface DailyDigest {
 
 // ── i18n ────────────────────────────────────────────────────────────────────
 export type SupportedLanguage =
-  | "id"      // Bahasa Indonesia
-  | "jv"      // Javanese
-  | "su"      // Sundanese
-  | "ms"      // Malay
-  | "en"      // English
-  | "tl";     // Tagalog
+  | "id" // Bahasa Indonesia
+  | "jv" // Javanese
+  | "su" // Sundanese
+  | "ms" // Malay
+  | "en" // English
+  | "tl"; // Tagalog
