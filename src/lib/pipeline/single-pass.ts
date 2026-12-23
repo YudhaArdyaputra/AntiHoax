@@ -40,17 +40,18 @@ Lakukan seluruh analisis secara menyeluruh dalam SATU tahap yang akurat dan obje
 1. Ekstrak teks penting (OCR jika gambar, transkrip ringkas jika video) ke "extracted_text".
 2. Identifikasi klaim faktual utama (maks 5) ke "key_claims" dan beri verdict individual di "claim_results".
 3. Jika input adalah gambar/video, nilai indikasi keaslian media di "media_manipulation" (NONE | AI_GENERATED | EDITED | OUT_OF_CONTEXT | OLD_RECYCLED | UNCERTAIN). Gunakan bahasa hati-hati ("indikasi", "kemungkinan").
-4. Tentukan verdict akhir (HANYA boleh memilih salah satu dari 2 nilai: HOAKS atau FAKTA):
-   - HOAKS: Terbukti salah, dimanipulasi, dibantah lembaga cek fakta/sumber tepercaya, konteks dipotong/menyesatkan, atau klaim tidak berdasar/tidak dapat dipertanggungjawabkan.
-   - FAKTA: Benar dan akurat berdasarkan konsensus faktual/sumber tepercaya.
-   WAJIB memilih "HOAKS" atau "FAKTA" untuk verdict utama maupun setiap item di "claim_results". Jangan pernah menggunakan verdict lain.
+4. Tentukan verdict akhir:
+   - HOAKS: Terbukti salah, dimanipulasi, dibantah lembaga cek fakta/pengetahuan terverifikasi, atau jelas menyesatkan.
+   - FAKTA: Benar berdasarkan konsensus faktual/sumber tepercaya.
+   - KONTEKS_HILANG: Inti faktanya benar/asli, namun dipotong, tanggal/lokasi tidak sesuai, atau framing menyesatkan.
+   - TIDAK_DAPAT_DIVERIFIKASI: Bukti tidak cukup atau peristiwa terlalu baru untuk dipastikan tanpa pencarian langsung. JANGAN menebak HOAKS jika ragu.
 5. Isi "hoax_dna" hanya untuk pola yang benar-benar terbukti:
    URGENCY | AUTHORITY_FAKE | EMOTIONAL_MANIPULATION | OUTDATED_RECYCLED | MISATTRIBUTION | CLICKBAIT | CONSPIRACY | FABRICATED_DATA | DEEPFAKE | OUT_OF_CONTEXT
 6. JANGAN mengarang URL sumber.
 
 WAJIB respons HANYA JSON valid:
 {
-  "verdict": "HOAKS|FAKTA",
+  "verdict": "HOAKS|FAKTA|KONTEKS_HILANG|TIDAK_DAPAT_DIVERIFIKASI",
   "confidence_score": [0-100],
   "title": "Ringkasan klaim 10-15 kata",
   "explanation": "Penjelasan padat 3-4 kalimat dalam Bahasa Indonesia berbasis bukti",
@@ -60,7 +61,7 @@ WAJIB respons HANYA JSON valid:
   "claim_results": [
     {
       "claim": "klaim",
-      "verdict": "HOAKS|FAKTA",
+      "verdict": "HOAKS|FAKTA|KONTEKS_HILANG|TIDAK_DAPAT_DIVERIFIKASI",
       "confidence": [0-100],
       "explanation": "penjelasan singkat 1 kalimat",
       "sources_count": [integer]
@@ -166,14 +167,14 @@ Analisis konten berikut dan kembalikan hasil verifikasi dalam JSON valid.`;
     finalVerdict = "HOAKS";
     hardRuleNote = "Lembaga cek fakta terverifikasi menandai klaim ini sebagai salah/hoaks.";
   } else if (hasFactCheckMisleading && finalVerdict === "FAKTA") {
-    finalVerdict = "HOAKS";
+    finalVerdict = "KONTEKS_HILANG";
     hardRuleNote = "Lembaga cek fakta menilai klaim ini menyesatkan atau kurang konteks.";
   }
 
   let confidence = Math.round(parsed.confidence_score);
   if (!hasFactCheckFalse && !hasFactCheckTrue && sources.length === 0) {
     // Slightly cap confidence when no external fact-check link matched
-    confidence = Math.min(confidence, 85);
+    confidence = Math.min(confidence, finalVerdict === "TIDAK_DAPAT_DIVERIFIKASI" ? 55 : 85);
   }
 
   const evidenceStrength =
@@ -183,7 +184,8 @@ Analisis konten berikut dan kembalikan hasil verifikasi dalam JSON valid.`;
       ? "sedang"
       : "lemah";
 
-  const needsHumanReview = confidence < 60;
+  const needsHumanReview =
+    finalVerdict === "TIDAK_DAPAT_DIVERIFIKASI" || confidence < 60;
 
   const context = hardRuleNote
     ? parsed.context

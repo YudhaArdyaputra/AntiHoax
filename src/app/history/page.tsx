@@ -6,6 +6,8 @@ import {
   Search,
   AlertTriangle,
   CheckCircle,
+  Info,
+  HelpCircle,
   RefreshCw,
   ChevronDown,
   ChevronUp,
@@ -16,18 +18,22 @@ import {
 import Link from "next/link";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
-import { VERDICT_CONFIG, normalizeVerdict, formatRelativeTime, formatNumber } from "@/lib/utils";
+import { VERDICT_CONFIG, formatRelativeTime, formatNumber } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import type { VerdictType, FactCheckRecord } from "@/types";
 
 const verdictIcons: Record<VerdictType, React.ReactNode> = {
   HOAKS: <AlertTriangle className="w-3.5 h-3.5" />,
   FAKTA: <CheckCircle className="w-3.5 h-3.5" />,
+  KONTEKS_HILANG: <Info className="w-3.5 h-3.5" />,
+  TIDAK_DAPAT_DIVERIFIKASI: <HelpCircle className="w-3.5 h-3.5" />,
 };
 
 const verdictTextClasses: Record<VerdictType, string> = {
   HOAKS: "text-hoaks bg-hoaks/10 border-hoaks/20",
   FAKTA: "text-fakta bg-fakta/10 border-fakta/20",
+  KONTEKS_HILANG: "text-konteks bg-konteks/10 border-konteks/20",
+  TIDAK_DAPAT_DIVERIFIKASI: "text-unverified bg-unverified/10 border-unverified/20",
 };
 
 const ITEMS_PER_PAGE = 5;
@@ -144,12 +150,15 @@ export default function HistoryPage() {
     { label: "Total Dicek", value: stats?.total_checks || 0, icon: Search, color: "text-accent" },
     { label: "Hoaks", value: stats?.total_hoaks || 0, icon: AlertTriangle, color: "text-hoaks" },
     { label: "Fakta", value: stats?.total_fakta || 0, icon: CheckCircle, color: "text-fakta" },
+    { label: "Lainnya", value: (stats?.total_konteks || 0) + (stats?.total_unverified || 0), icon: HelpCircle, color: "text-unverified" },
   ];
 
   const filterOptions = [
     { key: "all", label: "Semua" },
     { key: "HOAKS", label: "Hoaks" },
     { key: "FAKTA", label: "Fakta" },
+    { key: "KONTEKS_HILANG", label: "Konteks" },
+    { key: "TIDAK_DAPAT_DIVERIFIKASI", label: "Lainnya" },
   ];
 
   return (
@@ -191,7 +200,7 @@ export default function HistoryPage() {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1 }}
-          className="grid grid-cols-3 gap-3 mb-6"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6"
         >
           {statCards.map((stat, i) => (
             <div key={i} className="glass rounded-xl p-3 sm:p-4 text-center space-y-1">
@@ -303,8 +312,7 @@ export default function HistoryPage() {
           <div className="space-y-3">
             <AnimatePresence mode="popLayout">
               {records.map((record, i) => {
-                const verdict = normalizeVerdict(record.verdict);
-                const config = VERDICT_CONFIG[verdict];
+                const config = VERDICT_CONFIG[record.verdict];
                 const isExpanded = expandedId === record.id;
 
                 return (
@@ -326,9 +334,9 @@ export default function HistoryPage() {
                         {/* Verdict badge */}
                         <span
                           className={`flex-shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md 
-                                      text-[10px] font-bold border ${verdictTextClasses[verdict]}`}
+                                      text-[10px] font-bold border ${verdictTextClasses[record.verdict]}`}
                         >
-                          {verdictIcons[verdict]}
+                          {verdictIcons[record.verdict]}
                           {config.labelShort}
                         </span>
 

@@ -86,11 +86,6 @@ export function truncateText(text: string, maxLength: number): string {
   return text.slice(0, maxLength).trimEnd() + "…";
 }
 
-/** Normalize any verdict string (including legacy DB values) to binary HOAKS | FAKTA */
-export function normalizeVerdict(verdict: string | undefined | null): VerdictType {
-  return verdict === "FAKTA" ? "FAKTA" : "HOAKS";
-}
-
 /** Verdict configuration map */
 export const VERDICT_CONFIG: Record<VerdictType, VerdictConfig> = {
   HOAKS: {
@@ -116,5 +111,29 @@ export const VERDICT_CONFIG: Record<VerdictType, VerdictConfig> = {
     description: "Informasi ini terbukti benar berdasarkan sumber terpercaya",
     gradientFrom: "#22C55E",
     gradientTo: "#16A34A",
+  },
+  KONTEKS_HILANG: {
+    label: "KONTEKS TIDAK LENGKAP",
+    labelShort: "KONTEKS",
+    colorVar: "--color-konteks",
+    bgVar: "--color-konteks-bg",
+    borderVar: "--color-konteks-border",
+    icon: "Info",
+    emoji: "⚠️",
+    description: "Informasi mungkin benar tapi konteksnya tidak lengkap",
+    gradientFrom: "#F59E0B",
+    gradientTo: "#D97706",
+  },
+  TIDAK_DAPAT_DIVERIFIKASI: {
+    label: "TIDAK DAPAT DIVERIFIKASI",
+    labelShort: "N/A",
+    colorVar: "--color-unverified",
+    bgVar: "--color-unverified-bg",
+    borderVar: "--color-unverified-border",
+    icon: "HelpCircle",
+    emoji: "❓",
+    description: "Klaim tidak bisa dikonfirmasi karena bukti tidak cukup",
+    gradientFrom: "#6B7280",
+    gradientTo: "#4B5563",
   },
 };

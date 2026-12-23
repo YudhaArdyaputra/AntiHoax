@@ -1,9 +1,11 @@
 import { z } from "zod";
-import type { VerdictType } from "@/types";
 
-export const VerdictSchema = z
-  .enum(["HOAKS", "FAKTA", "KONTEKS_HILANG", "TIDAK_DAPAT_DIVERIFIKASI"])
-  .transform((v): VerdictType => (v === "FAKTA" ? "FAKTA" : "HOAKS"));
+export const VerdictSchema = z.enum([
+  "HOAKS",
+  "FAKTA",
+  "KONTEKS_HILANG",
+  "TIDAK_DAPAT_DIVERIFIKASI",
+]);
 
 export const HoaxDNAPatternSchema = z.enum([
   "URGENCY",
