@@ -65,11 +65,6 @@ export function calibrateConfidence(params: {
     calibrated = Math.min(calibrated, 84);
   }
 
-  // Low-confidence cap for unverified verdicts
-  if (adjudication.output.verdict === "TIDAK_DAPAT_DIVERIFIKASI") {
-    calibrated = Math.min(calibrated, 58);
-  }
-
   // Boost slightly if authenticity clearly detected AI/edited AND verdict is HOAKS
   if (
     authenticity &&
@@ -85,7 +80,6 @@ export function calibrateConfidence(params: {
   const needsHumanReview =
     !adjudication.runsAgreed ||
     finalConfidence < 65 ||
-    adjudication.output.verdict === "TIDAK_DAPAT_DIVERIFIKASI" ||
     Boolean(adjudication.hardRuleTriggered && evidenceStrength === "lemah");
 
   return {

@@ -4,8 +4,6 @@ import { motion } from "framer-motion";
 import {
   AlertTriangle,
   CheckCircle,
-  Info,
-  HelpCircle,
   Zap,
   Tag,
   Lightbulb,
@@ -18,7 +16,7 @@ import {
   Scale,
 } from "lucide-react";
 import type { FactCheckResult, MediaManipulationType, VerdictType } from "@/types";
-import { VERDICT_CONFIG } from "@/lib/utils";
+import { VERDICT_CONFIG, normalizeVerdict } from "@/lib/utils";
 import ConfidenceMeter from "./ConfidenceMeter";
 import SourceCard from "./SourceCard";
 import ChatMode from "./ChatMode";
@@ -31,22 +29,16 @@ interface VerdictCardProps {
 const verdictIcons: Record<VerdictType, React.ReactNode> = {
   HOAKS: <AlertTriangle className="w-6 h-6" />,
   FAKTA: <CheckCircle className="w-6 h-6" />,
-  KONTEKS_HILANG: <Info className="w-6 h-6" />,
-  TIDAK_DAPAT_DIVERIFIKASI: <HelpCircle className="w-6 h-6" />,
 };
 
 const verdictBgClasses: Record<VerdictType, string> = {
   HOAKS: "verdict-hoaks",
   FAKTA: "verdict-fakta",
-  KONTEKS_HILANG: "verdict-konteks",
-  TIDAK_DAPAT_DIVERIFIKASI: "verdict-unverified",
 };
 
 const verdictTextClasses: Record<VerdictType, string> = {
   HOAKS: "text-hoaks",
   FAKTA: "text-fakta",
-  KONTEKS_HILANG: "text-konteks",
-  TIDAK_DAPAT_DIVERIFIKASI: "text-unverified",
 };
 
 const MANIPULATION_LABELS: Record<MediaManipulationType, { label: string; color: string }> = {
@@ -72,7 +64,8 @@ const item = {
 };
 
 export default function VerdictCard({ result }: VerdictCardProps) {
-  const config = VERDICT_CONFIG[result.verdict];
+  const verdict = normalizeVerdict(result.verdict);
+  const config = VERDICT_CONFIG[verdict];
   const manipInfo = result.media_manipulation
     ? MANIPULATION_LABELS[result.media_manipulation.manipulation]
     : null;
@@ -87,7 +80,7 @@ export default function VerdictCard({ result }: VerdictCardProps) {
       {/* 1. Verdict Banner */}
       <motion.div
         variants={item}
-        className={`rounded-2xl p-5 sm:p-6 ${verdictBgClasses[result.verdict]} relative overflow-hidden`}
+        className={`rounded-2xl p-5 sm:p-6 ${verdictBgClasses[verdict]} relative overflow-hidden`}
       >
         <div
           className="absolute -top-20 -right-20 w-40 h-40 rounded-full opacity-20 blur-3xl"
@@ -97,11 +90,11 @@ export default function VerdictCard({ result }: VerdictCardProps) {
         <div className="relative space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className={verdictTextClasses[result.verdict]}>
-                {verdictIcons[result.verdict]}
+              <div className={verdictTextClasses[verdict]}>
+                {verdictIcons[verdict]}
               </div>
               <div>
-                <div className={`font-jakarta font-bold text-xl sm:text-2xl ${verdictTextClasses[result.verdict]}`}>
+                <div className={`font-jakarta font-bold text-xl sm:text-2xl ${verdictTextClasses[verdict]}`}>
                   {config.emoji} {config.label}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 mt-1">
@@ -122,7 +115,7 @@ export default function VerdictCard({ result }: VerdictCardProps) {
 
             <div
               className={`flex-shrink-0 px-3 py-1 rounded-full text-xs font-bold
-                          ${verdictBgClasses[result.verdict]} ${verdictTextClasses[result.verdict]}`}
+                          ${verdictBgClasses[verdict]} ${verdictTextClasses[verdict]}`}
               style={{ borderWidth: "1px" }}
             >
               {result.confidence_score}%
@@ -238,7 +231,8 @@ export default function VerdictCard({ result }: VerdictCardProps) {
           </div>
           <div className="space-y-2.5">
             {result.claim_results.map((cr, i) => {
-              const cfg = VERDICT_CONFIG[cr.verdict];
+              const crVerdict = normalizeVerdict(cr.verdict);
+              const cfg = VERDICT_CONFIG[crVerdict];
               return (
                 <div
                   key={i}
@@ -249,7 +243,7 @@ export default function VerdictCard({ result }: VerdictCardProps) {
                       {cr.claim}
                     </p>
                     <span
-                      className={`flex-shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${verdictTextClasses[cr.verdict]} bg-black/20 border border-white/10`}
+                      className={`flex-shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${verdictTextClasses[crVerdict]} bg-black/20 border border-white/10`}
                     >
                       {cfg.emoji} {cfg.labelShort} ({cr.confidence}%)
                     </span>

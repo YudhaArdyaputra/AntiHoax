@@ -16,11 +16,10 @@ Kamu TIDAK membaca media mentah — kamu hanya menilai berdasarkan bukti terstru
 2. Temuan verifikasi Google Search Grounding + lembaga cek fakta
 3. Indikasi keaslian media (jika ada)
 
-ATURAN VERDICT:
-- HOAKS: Terbukti salah, dimanipulasi, dibantah sumber tepercaya/cek fakta, atau jelas menyesatkan.
-- FAKTA: Terbukti benar berdasarkan minimal 2 sumber tepercaya yang relevan.
-- KONTEKS_HILANG: Inti faktanya benar/asli, tetapi dipotong, tanggal/lokasi tidak sesuai, atau framing menyesatkan.
-- TIDAK_DAPAT_DIVERIFIKASI: Bukti dari sumber pencarian tidak cukup atau bertentangan tanpa kejelasan. JANGAN menebak HOAKS bila bukti tidak cukup.
+ATURAN VERDICT (HANYA 2 OUTPUT: HOAKS atau FAKTA):
+- HOAKS: Terbukti salah, dimanipulasi, dibantah sumber tepercaya/cek fakta, konteks dipotong/menyesatkan, atau klaim tidak berdasar.
+- FAKTA: Terbukti benar dan akurat berdasarkan sumber tepercaya atau konsensus faktual.
+WAJIB memilih "HOAKS" atau "FAKTA" untuk verdict utama maupun setiap item di "claim_results". Jangan pernah menggunakan verdict lain.
 
 Untuk "claim_results", beri verdict individual untuk setiap klaim utama (maks 5) sehingga satu video/gambar bisa terlihat jika "sebagian benar".
 
@@ -29,7 +28,7 @@ URGENCY | AUTHORITY_FAKE | EMOTIONAL_MANIPULATION | OUTDATED_RECYCLED | MISATTRI
 
 WAJIB respons HANYA JSON valid sesuai schema:
 {
-  "verdict": "HOAKS|FAKTA|KONTEKS_HILANG|TIDAK_DAPAT_DIVERIFIKASI",
+  "verdict": "HOAKS|FAKTA",
   "confidence_score": [0-100],
   "title": "Ringkasan klaim 10-15 kata",
   "explanation": "Penjelasan padat 3-4 kalimat dalam Bahasa Indonesia berbasis bukti",
@@ -38,7 +37,7 @@ WAJIB respons HANYA JSON valid sesuai schema:
   "claim_results": [
     {
       "claim": "klaim",
-      "verdict": "HOAKS|FAKTA|KONTEKS_HILANG|TIDAK_DAPAT_DIVERIFIKASI",
+      "verdict": "HOAKS|FAKTA",
       "confidence": [0-100],
       "explanation": "penjelasan singkat 1 kalimat",
       "sources_count": [integer]
@@ -221,57 +220,17 @@ export async function runAdjudication(params: {
     hardRuleTriggered = "Lembaga cek fakta terverifikasi menandai klaim ini sebagai salah/hoaks.";
   }
 
-  // Rule 2: If Fact Check API flags MISLEADING and verdict is FAKTA, downgrade to KONTEKS_HILANG
+  // Rule 2: If Fact Check API flags MISLEADING and verdict is FAKTA, classify as HOAKS in binary mode
   if (hasFactCheckMisleading && finalVerdict === "FAKTA") {
-    finalVerdict = "KONTEKS_HILANG";
+    finalVerdict = "HOAKS";
     hardRuleTriggered = "Lembaga cek fakta menilai klaim ini menyesatkan atau kurang konteks.";
   }
 
-  // Rule 3: FAKTA requires at least 2 trusted grounded sources OR a verified Fact Check TRUE match
-  if (
-    finalVerdict === "FAKTA" &&
-    params.verification.trustedSourceCount < 2 &&
-    !hasFactCheckTrue
-  ) {
-    finalVerdict = "TIDAK_DAPAT_DIVERIFIKASI";
-    hardRuleTriggered =
-      "Verdict FAKTA diturunkan karena sumber tepercaya terverifikasi kurang dari 2.";
-  }
-
-  // Rule 4: Without ANY external sources and no clear AI/edited authenticity finding,
-  // avoid asserting HOAKS when search actually ran with no results OR model confidence is low.
-  // If live search was unavailable (429/quota), keep high-confidence (>=80) HOAKS verdicts
-  // for well-known false claims instead of falsely downgrading everything to unverified.
-  const strongMediaManipulation =
-    params.authenticity &&
-    (params.authenticity.manipulation === "AI_GENERATED" ||
-      params.authenticity.manipulation === "EDITED") &&
-    params.authenticity.confidence >= 75;
-
-  const highConfidenceModelHoaks =
-    selected.confidence_score >= 80 ||
-    selected.claim_results.some((c) => c.verdict === "HOAKS" && c.confidence >= 85);
-
-  if (
-    finalVerdict === "HOAKS" &&
-    params.verification.sources.length === 0 &&
-    !hasFactCheckFalse &&
-    !strongMediaManipulation
-  ) {
-    if (params.verification.searchAvailable || !highConfidenceModelHoaks) {
-      finalVerdict = "TIDAK_DAPAT_DIVERIFIKASI";
-      hardRuleTriggered =
-        "Bukti eksternal tidak mencukupi untuk menyimpulkan HOAKS secara pasti.";
-    } else {
-      fallbackNote =
-        "Verifikasi dilakukan berbasis pengetahuan internal model karena pencarian real-time sedang terkena batas kuota.";
-    }
-  }
-
-  // Rule 5: If runs strongly disagree (50/50 split with 2 runs), escalate to TIDAK_DAPAT_DIVERIFIKASI
-  if (runs.length === 2 && ratio === 0.5 && !hasFactCheckFalse && !hasFactCheckTrue) {
-    finalVerdict = "TIDAK_DAPAT_DIVERIFIKASI";
-    hardRuleTriggered = "Model adjudikasi tidak mencapai kesepakatan antar-pengujian.";
+  // Rule 3: Add transparency note when external verification sources are limited
+  if (params.verification.sources.length === 0 && !hasFactCheckFalse && !hasFactCheckTrue) {
+    fallbackNote = params.verification.searchAvailable
+      ? "Bukti eksternal terbatas; keputusan didasarkan pada analisis konten dan pengetahuan model."
+      : "Verifikasi dilakukan berbasis pengetahuan internal model karena pencarian real-time sedang terkena batas kuota.";
   }
 
   const output: AdjudicationOutput = {

@@ -10,6 +10,7 @@ import {
   isValidImageType,
   isValidVideoType,
   isValidVideoUrl,
+  normalizeVerdict,
 } from "@/lib/utils";
 import type { FactCheckResult, InputType } from "@/types";
 
@@ -156,13 +157,18 @@ export async function POST(request: NextRequest) {
       dbInputContent = videoUrl?.trim() || caption?.trim() || "[Video diunggah]";
     }
 
-    // 3. Caching Logic (v2 prefix to avoid returning old v1 cached entries)
-    const contentKey = hashContent(`v2:${rawCacheKey}`);
+    // 3. Caching Logic (v2b prefix for binary HOAKS/FAKTA output)
+    const contentKey = hashContent(`v2b:${rawCacheKey}`);
 
     const cached = await getCached<FactCheckResult>(contentKey);
     if (cached) {
       return Response.json(
-        { ...cached, is_cached: true, created_at: new Date().toISOString() },
+        {
+          ...cached,
+          verdict: normalizeVerdict(cached.verdict),
+          is_cached: true,
+          created_at: new Date().toISOString(),
+        },
         { status: 200 }
       );
     }
@@ -182,7 +188,7 @@ export async function POST(request: NextRequest) {
       if (dbCached) {
         const hydrated: FactCheckResult = {
           id: dbCached.id,
-          verdict: dbCached.verdict,
+          verdict: normalizeVerdict(dbCached.verdict),
           confidence_score: dbCached.confidence_score,
           title: dbCached.title,
           explanation: dbCached.explanation,
@@ -275,7 +281,7 @@ export async function POST(request: NextRequest) {
 
     // Also cache under perceptual hash key for images if available
     const phashKey = cacheKeyHint
-      ? hashContent(`v2:${cacheKeyHint}:${caption || ""}`)
+      ? hashContent(`v2b:${cacheKeyHint}:${caption || ""}`)
       : null;
 
     // 5. Save to Supabase (including v2 pipeline columns)
@@ -327,9 +333,8 @@ export async function POST(request: NextRequest) {
             };
             if (result.verdict === "HOAKS")
               updates.total_hoaks = (stats.total_hoaks || 0) + 1;
-            else if (result.verdict === "FAKTA")
+            else
               updates.total_fakta = (stats.total_fakta || 0) + 1;
-            else updates.total_konteks = (stats.total_konteks || 0) + 1;
 
             await supabaseAdmin.from("app_stats").update(updates).eq("id", 1);
 

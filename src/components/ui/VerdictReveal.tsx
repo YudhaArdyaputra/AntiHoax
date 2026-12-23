@@ -6,6 +6,7 @@ import { Shield, Search, BookOpen, CheckSquare, Sparkles } from "lucide-react";
 import confetti from "canvas-confetti";
 import type { FactCheckResult, VerdictType } from "@/types";
 import { audioManager } from "@/lib/audio";
+import { normalizeVerdict } from "@/lib/utils";
 
 // ── Stage config ────────────────────────────────────────────────────────────
 const STAGES = [
@@ -19,10 +20,8 @@ const TOTAL_STAGES = STAGES.length;
 
 // ── Verdict style map ────────────────────────────────────────────────────────
 const VERDICT_STYLE: Record<VerdictType, { color: string; glow: string; bg: string; emoji: string; label: string }> = {
-  HOAKS:                     { color: "#EF4444", glow: "rgba(239,68,68,0.45)", bg: "rgba(239,68,68,0.08)", emoji: "🚨", label: "HOAKS TERDETEKSI" },
-  FAKTA:                     { color: "#22C55E", glow: "rgba(34,197,94,0.45)",  bg: "rgba(34,197,94,0.08)",  emoji: "✅", label: "FAKTA TERVERIFIKASI" },
-  KONTEKS_HILANG:            { color: "#F59E0B", glow: "rgba(245,158,11,0.45)", bg: "rgba(245,158,11,0.08)", emoji: "⚠️", label: "KONTEKS TIDAK LENGKAP" },
-  TIDAK_DAPAT_DIVERIFIKASI:  { color: "#6B7280", glow: "rgba(107,114,128,0.4)", bg: "rgba(107,114,128,0.08)", emoji: "❓", label: "TIDAK DAPAT DIVERIFIKASI" },
+  HOAKS: { color: "#EF4444", glow: "rgba(239,68,68,0.45)", bg: "rgba(239,68,68,0.08)", emoji: "🚨", label: "HOAKS TERDETEKSI" },
+  FAKTA: { color: "#22C55E", glow: "rgba(34,197,94,0.45)", bg: "rgba(34,197,94,0.08)", emoji: "✅", label: "FAKTA TERVERIFIKASI" },
 };
 
 // ── Confetti burst helper ────────────────────────────────────────────────────
@@ -36,13 +35,9 @@ function fireConfetti(verdict: VerdictType) {
       confetti({ particleCount: 60, spread: 80, origin, colors: ["#22C55E","#4ADE80","#3B82F6","#FFFFFF"], startVelocity: 35, gravity: 1.0, ticks: 180, angle: 60 });
       confetti({ particleCount: 60, spread: 80, origin, colors: ["#22C55E","#4ADE80","#3B82F6","#FFFFFF"], startVelocity: 35, gravity: 1.0, ticks: 180, angle: 120 });
     }, 200);
-  } else if (verdict === "HOAKS") {
+  } else {
     // Sharp red burst — warning, not celebration
     confetti({ particleCount: 60, spread: 50, origin, colors: ["#EF4444","#DC2626","#F87171","#991B1B"], startVelocity: 30, gravity: 1.2, ticks: 120, shapes: ["square"] });
-  } else if (verdict === "KONTEKS_HILANG") {
-    confetti({ particleCount: 45, spread: 55, origin, colors: ["#F59E0B","#FCD34D","#D97706","#FBBF24"], startVelocity: 28, gravity: 1.1, ticks: 130 });
-  } else {
-    confetti({ particleCount: 30, spread: 45, origin, colors: ["#6B7280","#9CA3AF","#D1D5DB"], startVelocity: 22, gravity: 1.3, ticks: 100 });
   }
 }
 
@@ -164,8 +159,9 @@ export default function VerdictReveal({ isLoading, result, children }: VerdictRe
   function enterReveal() {
     setPhase("revealed");
     if (resultRef.current) {
-      fireConfetti(resultRef.current.verdict);
-      audioManager.playVerdict(resultRef.current.verdict);
+      const verdict = normalizeVerdict(resultRef.current.verdict);
+      fireConfetti(verdict);
+      audioManager.playVerdict(verdict);
     }
   }
 
@@ -207,7 +203,7 @@ export default function VerdictReveal({ isLoading, result, children }: VerdictRe
     }
   }, [isLoading, result]);
 
-  const style = result ? VERDICT_STYLE[result.verdict] : null;
+  const style = result ? VERDICT_STYLE[normalizeVerdict(result.verdict)] : null;
 
   if (!isLoading && !result) return null;
 

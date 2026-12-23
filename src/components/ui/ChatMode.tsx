@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Send, X, Sparkles, ChevronDown, Loader2, Bot, User } from "lucide-react";
 import toast from "react-hot-toast";
 import AiErrorAlert from "@/components/ui/AiErrorAlert";
+import { normalizeVerdict } from "@/lib/utils";
 import type { FactCheckResult, VerdictType } from "@/types";
 
 interface Message {
@@ -24,16 +25,6 @@ const SUGGESTED_QUESTIONS: Record<VerdictType, string[]> = {
     "Apa sumber terpercaya tambahan yang bisa saya cek?",
     "Apakah ada nuansa atau konteks yang perlu diperhatikan?",
     "Bagaimana cara membagikan fakta ini secara efektif?",
-  ],
-  KONTEKS_HILANG: [
-    "Apa konteks lengkap yang sebenarnya dari informasi ini?",
-    "Mengapa konteks penting dalam kasus seperti ini?",
-    "Bagaimana cara membaca informasi ini dengan benar?",
-  ],
-  TIDAK_DAPAT_DIVERIFIKASI: [
-    "Apa yang membuat klaim ini sulit untuk diverifikasi?",
-    "Langkah apa yang bisa saya lakukan untuk menyelidiki lebih lanjut?",
-    "Bagaimana cara mengenali ciri-ciri informasi yang tidak bisa diverifikasi?",
   ],
 };
 
@@ -94,7 +85,8 @@ export default function ChatMode({ result }: ChatModeProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const suggested = SUGGESTED_QUESTIONS[result.verdict];
+  const normalizedVerdict = normalizeVerdict(result.verdict);
+  const suggested = SUGGESTED_QUESTIONS[normalizedVerdict];
 
   const scrollToBottom = useCallback(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -106,10 +98,10 @@ export default function ChatMode({ result }: ChatModeProps) {
       setMessages([{
         id: "welcome",
         role: "model",
-        content: `Halo! Saya siap membantu kamu memahami lebih dalam tentang hasil verifikasi ini. 🤖\n\nVerdict **${result.verdict}** untuk klaim "_${result.title}_" sudah dianalisis. Ada yang ingin kamu tanyakan lebih lanjut?`,
+        content: `Halo! Saya siap membantu kamu memahami lebih dalam tentang hasil verifikasi ini. 🤖\n\nVerdict **${normalizedVerdict}** untuk klaim "_${result.title}_" sudah dianalisis. Ada yang ingin kamu tanyakan lebih lanjut?`,
       }]);
     }
-  }, [isOpen, result, messages.length]);
+  }, [isOpen, result, normalizedVerdict, messages.length]);
 
   useEffect(() => {
     if (isOpen) { setTimeout(scrollToBottom, 100); }
