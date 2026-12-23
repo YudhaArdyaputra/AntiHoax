@@ -90,11 +90,30 @@ export const AdjudicationSchema = z.object({
 
 export type AdjudicationOutput = z.infer<typeof AdjudicationSchema>;
 
-/** Helper to safely parse JSON from LLM output with markdown fence stripping */
+/** Helper to safely parse JSON from LLM output with markdown fence & prose stripping */
 export function safeParseJson<T>(raw: string, schema: z.ZodType<T>): T {
   let cleaned = raw.trim();
   cleaned = cleaned.replace(/^```(?:json)?\s*\n?/i, "").replace(/\n?```\s*$/i, "");
   cleaned = cleaned.trim();
-  const parsed = JSON.parse(cleaned);
-  return schema.parse(parsed);
+
+  try {
+    const parsed = JSON.parse(cleaned);
+    return schema.parse(parsed);
+  } catch {
+    // Grounded responses may occasionally include prose around a JSON block
+    const fenceMatch = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenceMatch?.[1]) {
+      const parsed = JSON.parse(fenceMatch[1].trim());
+      return schema.parse(parsed);
+    }
+
+    const firstBrace = raw.indexOf("{");
+    const lastBrace = raw.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      const parsed = JSON.parse(raw.slice(firstBrace, lastBrace + 1));
+      return schema.parse(parsed);
+    }
+
+    throw new SyntaxError("Tidak ditemukan objek JSON valid dalam respons model.");
+  }
 }

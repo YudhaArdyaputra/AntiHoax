@@ -1,7 +1,8 @@
 import type { Part } from "@google/genai";
 import { z } from "zod";
-import { callGemini, getCurrentDateID } from "./client";
+import { callGemini, getCurrentDateID, type CallGeminiResult } from "./client";
 import { classifyFactCheckRating, searchFactCheckAPI } from "./factcheck-api";
+import { scoreDomainCredibility } from "./verify";
 import {
   AuthenticitySchema,
   ClaimResultSchema,
@@ -36,20 +37,21 @@ const SinglePassSchema = z.object({
 });
 
 const SINGLE_PASS_SYSTEM = `Kamu adalah AntiHoax AI — sistem verifikasi fakta senior untuk Indonesia.
-Lakukan seluruh analisis secara menyeluruh dalam SATU tahap yang akurat dan objektif:
-1. Ekstrak teks penting (OCR jika gambar, transkrip ringkas jika video) ke "extracted_text".
-2. Identifikasi klaim faktual utama (maks 5) ke "key_claims" dan beri verdict individual di "claim_results".
-3. Jika input adalah gambar/video, nilai indikasi keaslian media di "media_manipulation" (NONE | AI_GENERATED | EDITED | OUT_OF_CONTEXT | OLD_RECYCLED | UNCERTAIN). Gunakan bahasa hati-hati ("indikasi", "kemungkinan").
-4. Tentukan verdict akhir:
-   - HOAKS: Terbukti salah, dimanipulasi, dibantah lembaga cek fakta/pengetahuan terverifikasi, atau jelas menyesatkan.
-   - FAKTA: Benar berdasarkan konsensus faktual/sumber tepercaya.
+Lakukan seluruh analisis secara menyeluruh dalam SATU tahap yang akurat, objektif, dan berbasis bukti nyata:
+1. WAJIB gunakan Google Search untuk memverifikasi klaim, angka statistik, tanggal, kutipan, dan peristiwa terbaru secara langsung. Prioritaskan sumber resmi/tepercaya Indonesia dan internasional: situs .go.id, TurnBackHoax/Mafindo, Cek Fakta Kompas/Tempo/Liputan6, ANTARA, BBC Indonesia, CNN Indonesia, Detik, Reuters, WHO.
+2. Ekstrak teks penting (OCR jika gambar, transkrip ringkas jika video) ke "extracted_text".
+3. Identifikasi klaim faktual utama (maks 5) ke "key_claims" dan beri verdict individual di "claim_results".
+4. Jika input adalah gambar/video, nilai indikasi keaslian media di "media_manipulation" (NONE | AI_GENERATED | EDITED | OUT_OF_CONTEXT | OLD_RECYCLED | UNCERTAIN). Gunakan bahasa hati-hati ("indikasi", "kemungkinan").
+5. Tentukan verdict akhir berdasarkan hasil pencarian Google Search dan kecocokan lembaga cek fakta:
+   - HOAKS: Terbukti salah, dimanipulasi, dibantah sumber tepercaya/cek fakta, atau jelas menyesatkan.
+   - FAKTA: Terbukti benar berdasarkan sumber tepercaya atau konsensus faktual terverifikasi.
    - KONTEKS_HILANG: Inti faktanya benar/asli, namun dipotong, tanggal/lokasi tidak sesuai, atau framing menyesatkan.
-   - TIDAK_DAPAT_DIVERIFIKASI: Bukti tidak cukup atau peristiwa terlalu baru untuk dipastikan tanpa pencarian langsung. JANGAN menebak HOAKS jika ragu.
-5. Isi "hoax_dna" hanya untuk pola yang benar-benar terbukti:
+   - TIDAK_DAPAT_DIVERIFIKASI: Bukti dari pencarian tetap tidak cukup atau bertentangan tanpa kejelasan. JANGAN menebak HOAKS jika ragu.
+6. Isi "hoax_dna" hanya untuk pola yang benar-benar terbukti:
    URGENCY | AUTHORITY_FAKE | EMOTIONAL_MANIPULATION | OUTDATED_RECYCLED | MISATTRIBUTION | CLICKBAIT | CONSPIRACY | FABRICATED_DATA | DEEPFAKE | OUT_OF_CONTEXT
-6. JANGAN mengarang URL sumber.
+7. JANGAN mengarang URL sumber.
 
-WAJIB respons HANYA JSON valid:
+WAJIB respons HANYA JSON valid (tanpa teks pembuka/penutup di luar JSON):
 {
   "verdict": "HOAKS|FAKTA|KONTEKS_HILANG|TIDAK_DAPAT_DIVERIFIKASI",
   "confidence_score": [0-100],
@@ -81,6 +83,9 @@ WAJIB respons HANYA JSON valid:
   }
 }`;
 
+// Cooldown tracker if Google Search Grounding hits 429 quota
+let singlePassGroundingCooldownUntil = 0;
+
 export async function runSinglePassPipeline(params: {
   inputType: InputType;
   textContent: string;
@@ -107,7 +112,7 @@ export async function runSinglePassPipeline(params: {
   const currentDate = getCurrentDateID();
   let promptText = `Hari ini adalah ${currentDate}.
 Tipe input: ${inputType}.
-Analisis konten berikut dan kembalikan hasil verifikasi dalam JSON valid.`;
+Gunakan Google Search untuk memverifikasi klaim pada konten berikut, lalu kembalikan hasil verifikasi HANYA dalam format JSON valid.`;
 
   if (extraContext) {
     promptText += `\n\nKonteks tambahan:\n${extraContext}`;
@@ -123,24 +128,101 @@ Analisis konten berikut dan kembalikan hasil verifikasi dalam JSON valid.`;
   }
 
   const parts: Part[] = [{ text: promptText }, ...mediaParts];
+  const enableGrounding =
+    process.env.GEMINI_SINGLE_PASS_GROUNDING !== "false" &&
+    Date.now() >= singlePassGroundingCooldownUntil;
 
-  const response = await callGemini({
-    stageName: "single-pass",
-    contents: [{ role: "user", parts }],
-    config: {
-      systemInstruction: SINGLE_PASS_SYSTEM,
-      temperature: 0.1,
-      maxOutputTokens: 2048,
-      responseMimeType: "application/json",
-    },
-    perAttemptTimeoutMs: inputType === "video" ? 38_000 : 28_000,
-    maxRetries: 2,
-    signal,
-  });
+  let response: CallGeminiResult;
+  let usedGrounding = false;
 
-  const parsed = safeParseJson(response.text, SinglePassSchema);
+  if (enableGrounding) {
+    try {
+      // Omit responseMimeType when googleSearch tool is active so it works across all Gemini models
+      response = await callGemini({
+        stageName: "single-pass-grounded",
+        contents: [{ role: "user", parts }],
+        config: {
+          systemInstruction: SINGLE_PASS_SYSTEM,
+          tools: [{ googleSearch: {} }],
+          temperature: 0.1,
+          maxOutputTokens: 3072,
+        },
+        perAttemptTimeoutMs: inputType === "video" ? 42_000 : 32_000,
+        maxRetries: 1,
+        signal,
+      });
+      usedGrounding = true;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      const msg = err instanceof Error ? err.message : String(err);
+      const isQuota =
+        msg.includes("429") ||
+        msg.includes("RESOURCE_EXHAUSTED") ||
+        msg.toLowerCase().includes("kuota") ||
+        msg.toLowerCase().includes("quota");
+      if (isQuota) {
+        singlePassGroundingCooldownUntil = Date.now() + 60_000;
+      }
+      console.warn(
+        `[AntiHoax:single-pass] Google Search Grounding gagal, fallback ke mode tanpa grounding:`,
+        msg
+      );
+      response = await callGemini({
+        stageName: "single-pass",
+        contents: [{ role: "user", parts }],
+        config: {
+          systemInstruction: SINGLE_PASS_SYSTEM,
+          temperature: 0.1,
+          maxOutputTokens: 2048,
+          responseMimeType: "application/json",
+        },
+        perAttemptTimeoutMs: inputType === "video" ? 38_000 : 28_000,
+        maxRetries: 1,
+        signal,
+      });
+    }
+  } else {
+    response = await callGemini({
+      stageName: "single-pass",
+      contents: [{ role: "user", parts }],
+      config: {
+        systemInstruction: SINGLE_PASS_SYSTEM,
+        temperature: 0.1,
+        maxOutputTokens: 2048,
+        responseMimeType: "application/json",
+      },
+      perAttemptTimeoutMs: inputType === "video" ? 38_000 : 28_000,
+      maxRetries: 2,
+      signal,
+    });
+  }
 
-  // Build verified sources from Fact Check API matches (never hallucinated URLs)
+  let parsed: z.infer<typeof SinglePassSchema>;
+  try {
+    parsed = safeParseJson(response.text, SinglePassSchema);
+  } catch (parseErr) {
+    if (!usedGrounding) throw parseErr;
+    // If grounded response returned non-JSON prose, retry once in strict JSON mode
+    console.warn("[AntiHoax:single-pass] Respons grounded bukan JSON valid, mengulang dalam mode JSON ketat.");
+    const retryRes = await callGemini({
+      stageName: "single-pass-json-fallback",
+      contents: [{ role: "user", parts }],
+      config: {
+        systemInstruction: SINGLE_PASS_SYSTEM,
+        temperature: 0.1,
+        maxOutputTokens: 2048,
+        responseMimeType: "application/json",
+      },
+      perAttemptTimeoutMs: inputType === "video" ? 38_000 : 28_000,
+      maxRetries: 1,
+      signal,
+    });
+    response = retryRes;
+    usedGrounding = false;
+    parsed = safeParseJson(retryRes.text, SinglePassSchema);
+  }
+
+  // Build verified sources from Fact Check API matches + real Google Search Grounding chunks (never hallucinated URLs)
   const sources: Source[] = [];
   const seenUrls = new Set<string>();
   for (const match of factCheckMatches) {
@@ -153,6 +235,25 @@ Analisis konten berikut dan kembalikan hasil verifikasi dalam JSON valid.`;
       credibility: "tinggi",
     });
   }
+
+  for (const chunk of response.groundingChunks) {
+    const uri = chunk.uri;
+    if (!uri || seenUrls.has(uri)) continue;
+    seenUrls.add(uri);
+    sources.push({
+      title: chunk.title || uri,
+      url: uri,
+      snippet: "Sumber terverifikasi dari Google Search Grounding.",
+      credibility: scoreDomainCredibility(uri),
+    });
+  }
+
+  sources.sort(
+    (a, b) =>
+      (a.credibility === "tinggi" ? -1 : 1) - (b.credibility === "tinggi" ? -1 : 1)
+  );
+  const finalSources = sources.slice(0, 8);
+  const trustedSourceCount = finalSources.filter((s) => s.credibility === "tinggi").length;
 
   // Hard safety rules matching multi-stage adjudicate logic
   let finalVerdict: VerdictType = parsed.verdict;
@@ -172,15 +273,17 @@ Analisis konten berikut dan kembalikan hasil verifikasi dalam JSON valid.`;
   }
 
   let confidence = Math.round(parsed.confidence_score);
-  if (!hasFactCheckFalse && !hasFactCheckTrue && sources.length === 0) {
-    // Slightly cap confidence when no external fact-check link matched
+  if (!hasFactCheckFalse && !hasFactCheckTrue && finalSources.length === 0) {
+    // Cap confidence when neither Fact Check API nor Google Search Grounding returned sources
     confidence = Math.min(confidence, finalVerdict === "TIDAK_DAPAT_DIVERIFIKASI" ? 55 : 85);
+  } else if (finalVerdict === "TIDAK_DAPAT_DIVERIFIKASI") {
+    confidence = Math.min(confidence, 58);
   }
 
   const evidenceStrength =
-    sources.length >= 2 || hasFactCheckFalse || hasFactCheckTrue
+    trustedSourceCount >= 2 || hasFactCheckFalse || hasFactCheckTrue
       ? "kuat"
-      : sources.length === 1
+      : trustedSourceCount === 1 || finalSources.length >= 2
       ? "sedang"
       : "lemah";
 
@@ -200,13 +303,13 @@ Analisis konten berikut dan kembalikan hasil verifikasi dalam JSON valid.`;
     explanation: parsed.explanation,
     key_claims: parsed.key_claims,
     misleading_elements: parsed.misleading_elements,
-    sources,
+    sources: finalSources,
     keywords: parsed.keywords,
     context,
     hoax_dna: parsed.hoax_dna,
     detected_language: parsed.detected_language || "id",
     input_type: inputType,
-    pipeline_version: `${pipelineVersion}-sp`,
+    pipeline_version: usedGrounding ? `${pipelineVersion}-spg` : `${pipelineVersion}-sp`,
     media_manipulation:
       inputType === "image" || inputType === "video"
         ? parsed.media_manipulation ?? undefined

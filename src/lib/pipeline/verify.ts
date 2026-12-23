@@ -25,7 +25,7 @@ const TRUSTED_HIGH_DOMAINS = [
   "kominfo.go.id",
 ];
 
-function scoreDomainCredibility(url: string): "tinggi" | "sedang" {
+export function scoreDomainCredibility(url: string): "tinggi" | "sedang" {
   try {
     const host = new URL(url).hostname.toLowerCase();
     if (TRUSTED_HIGH_DOMAINS.some((d) => host === d || host.endsWith(d) || host.includes(d))) {

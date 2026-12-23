@@ -156,8 +156,8 @@ export async function POST(request: NextRequest) {
       dbInputContent = videoUrl?.trim() || caption?.trim() || "[Video diunggah]";
     }
 
-    // 3. Caching Logic (v2 prefix to avoid returning old v1 cached entries)
-    const contentKey = hashContent(`v2:${rawCacheKey}`);
+    // 3. Caching Logic (v2g prefix for Google Search Grounded single-pass)
+    const contentKey = hashContent(`v2g:${rawCacheKey}`);
 
     const cached = await getCached<FactCheckResult>(contentKey);
     if (cached) {
@@ -275,7 +275,7 @@ export async function POST(request: NextRequest) {
 
     // Also cache under perceptual hash key for images if available
     const phashKey = cacheKeyHint
-      ? hashContent(`v2:${cacheKeyHint}:${caption || ""}`)
+      ? hashContent(`v2g:${cacheKeyHint}:${caption || ""}`)
       : null;
 
     // 5. Save to Supabase (including v2 pipeline columns)
